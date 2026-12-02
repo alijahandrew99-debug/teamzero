@@ -1864,3 +1864,15 @@ what shipped lives in `ops/KEEPER-LOG.md` and `ops/reports/`.
     unmerged, now 14 days on the base bundle. No code shipped today —
     every workable item is already shipped, closed, or blocked purely on
     this merge landing.
+    **Status (2026-12-02): still unmerged, spot-checked instead of a full
+    re-run.** `main` unchanged at `df1af64`, 44 days now since 2026-10-19.
+    Fetched with `--prune`: still 29 `keeper/*` + 23 `audit/*` branches,
+    zero new since 11-28. `keeper-audit` unchanged since 11-25 (still
+    `bab010d`). Did not re-run the full four-branch worktree verification
+    an eighth consecutive day (11-26 through 12-01 all gave the identical
+    258/258 result against this same unchanged `main`); instead ran
+    `git merge-tree origin/main origin/keeper/2026-11-17-consolidated-merge-bundle`
+    as a spot check — still zero conflicts. Nothing has rotted sitting
+    unmerged, now 15 days on the base bundle. No code shipped today —
+    every workable item is already shipped, closed, or blocked purely on
+    this merge landing.
