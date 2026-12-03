@@ -571,6 +571,14 @@ what shipped lives in `ops/KEEPER-LOG.md` and `ops/reports/`.
     timing for. This and item 11 are now the two top merge asks; both are
     small, both are billing-correctness fixes, neither has anything left
     for this shift to do but keep flagging them.
+    **Status (2026-12-03): superseded, do not merge this branch.** The
+    independent audit process rediscovered the identical bug on 12-02
+    (not knowing it had already fixed this on 09-02) and pushed
+    `audit/2026-12-02-consume-stale-snapshot` cut from current `main`. This
+    branch predates the AI Receptionist tier (added 10-19) — merging it now
+    would delete that tier from `lib/plans.js`. Use the 12-02 branch instead
+    (folded into the standing merge chain, see item 46); recommend Alijah
+    close this one as superseded rather than merge or keep re-verifying it.
 
 15. **Extend per-account retention to `smsThreads`, not just `calls`.**
     The 2026-09-02 audit (finding 2) found `lib/db.js`'s `smsThreads` cap
@@ -1876,3 +1884,50 @@ what shipped lives in `ops/KEEPER-LOG.md` and `ops/reports/`.
     unmerged, now 15 days on the base bundle. No code shipped today —
     every workable item is already shipped, closed, or blocked purely on
     this merge landing.
+    **Status (2026-12-03): standing chain extended to five branches.** A new
+    independent-audit branch landed overnight,
+    `audit/2026-12-02-consume-stale-snapshot` (see item 14 — it's a
+    rediscovery and re-fix of item 14's bug, cut from current `main` instead
+    of the stale, pre-Receptionist-tier 09-02 branch). Verified independently:
+    ran `ops/audit/2026-12-02-repro-consume.js` against bare `main` myself
+    (3 of 5 checks fail, matching the branch's own claim) and against the fix
+    (5/5 pass). Merge-tested all five branches together in a fresh scratch
+    worktree, in sequence onto current `main` (`df1af64`):
+    `keeper/2026-11-17-consolidated-merge-bundle` ->
+    `audit/2026-11-18-validate-callback-leftat` ->
+    `audit/2026-11-25-suppress-phone-namespace` ->
+    `audit/2026-11-25-v1-limit-clamp` ->
+    `audit/2026-12-02-consume-stale-snapshot`. Zero conflicts at every step.
+    `node --check` clean on `server.js` and all 27 `lib/*.js`. Full suite:
+    **263/263** (211 across the fifteen standard `test-*.js` files + 25 in
+    `ops/audit/2026-11-25-repro-suppress-namespace.js` + 22 in
+    `ops/audit/2026-11-25-repro-v1-limit.js` + 5 in
+    `ops/audit/2026-12-02-repro-consume.js`). The standing merge ask now
+    covers five branches — see today's report for the exact commands. `main`
+    unchanged at `df1af64`, 45 days now since 2026-10-19.
+
+47. **New findings from the 2026-12-02 audit (`ops/audit/2026-12-02.md` on
+    `keeper-audit`), not yet actioned:**
+    - **`placeCallback`'s once-a-day gate is check-then-await-then-mark**
+      (`server.js:343` check, `:368` mark) — a second dial attempt for the
+      same number landing inside the Twilio round-trip (200ms-15s) sees no
+      `calledAt` yet and dials again. Low frequency, high consequence (two
+      AI voice calls ring the same person). Fix is a small in-process
+      reservation `Set`, but needs Alijah's call first: does the owner's own
+      manual "Call back" button get the same guard, or does gate-3's existing
+      owner bypass extend to it too? Ten-line branch once he answers.
+    - **`calls.json`/`sms_threads.json` caps are global, not per-account**
+      (`lib/db.js:210`,`:387`) — same bug class item 12 already fixed for
+      `activity.json`, not yet applied here. Not broken at today's customer
+      count; breaks silently between 25-50 customers (repeat-caller greeting
+      and stats page both go quietly wrong first). Needs a retention-model
+      decision (age-based 90-day is the cheap option) before being a Keeper
+      code task — see the audit doc for the three options costed out.
+    - **One safe one-liner inside that: `saveThread` should move an updated
+      thread to the end of the array** instead of updating in place, so an
+      active conversation is evicted last, not first. `getThread` is the only
+      reader and is order-independent — safe to just do. Candidate for
+      tomorrow's "one improvement" slot if nothing more urgent is open.
+    - The audit's top-ranked recommendation is unchanged from every prior
+      run: close or merge the 17 (now effectively 16, with item 14
+      superseded) open `audit/*`/`keeper/*` branches — see item 46.
