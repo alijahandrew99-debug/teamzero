@@ -1905,6 +1905,21 @@ what shipped lives in `ops/KEEPER-LOG.md` and `ops/reports/`.
     `ops/audit/2026-12-02-repro-consume.js`). The standing merge ask now
     covers five branches — see today's report for the exact commands. `main`
     unchanged at `df1af64`, 45 days now since 2026-10-19.
+    **Status (2026-12-04): still unmerged, spot-checked again.** `main`
+    unchanged at `df1af64`, 46 days now since 2026-10-19. Fetched with
+    `--prune`: 29 `keeper/*` + 24 `audit/*` branches — the `audit/*` count's
+    rise from 23 to 24 since 11-28 is `audit/2026-12-02-consume-stale-snapshot`
+    landing, already folded into the five-branch chain on 12-03, not a new
+    untriaged branch. Ran `git merge-tree origin/main
+    origin/keeper/2026-11-17-consolidated-merge-bundle` as a spot check
+    (same shortcut as 12-02, given seven straight identical full-rebuild
+    results before that): clean, no conflicts. Nothing has rotted sitting
+    unmerged. Health check remains unverifiable through this session's
+    egress proxy (same `connect_rejected`/403 on `dawnpipe.com:443` since
+    08-25, unchanged cause) — not re-notifying. Friday: re-read `COST.md`
+    per the weekly cadence, no changes since the 08-17 rewrite; the
+    VOICE_STT/diagnostics reminder is due again today (last sent 11-27) —
+    see today's report.
 
 47. **New findings from the 2026-12-02 audit (`ops/audit/2026-12-02.md` on
     `keeper-audit`), not yet actioned:**
@@ -1926,8 +1941,24 @@ what shipped lives in `ops/KEEPER-LOG.md` and `ops/reports/`.
     - **One safe one-liner inside that: `saveThread` should move an updated
       thread to the end of the array** instead of updating in place, so an
       active conversation is evicted last, not first. `getThread` is the only
-      reader and is order-independent — safe to just do. Candidate for
-      tomorrow's "one improvement" slot if nothing more urgent is open.
+      reader and is order-independent — safe to just do.
+      **Status (2026-12-04): shipped.** `saveThread` (`lib/db.js:382`) now
+      `splice`s the existing row out and `push`es the touched/created row to
+      the end on every save, so array order tracks recency and the
+      `.slice(-2000)` cap evicts the longest-idle thread instead of whichever
+      was created first. Confirmed only two call sites (`server.js:1173`,
+      `:1182`), neither positional; `getThread` unaffected (lookup by
+      account+phone). `node --check lib/db.js` clean; all six existing
+      `test-*.js` suites still pass, 103/103, none of which exercise
+      `smsThreads` eviction order; added a standalone repro against an
+      isolated `DATA_DIR` (seed three threads, touch the oldest, assert it
+      moves to the end and `getThread` still finds everything) — confirmed
+      passing, not committed as a permanent test (one-liner, not worth a
+      new test file). Branch `keeper/2026-12-04-savethread-lru-order`,
+      pushed, not yet merged. This was the only queue item sized for one
+      shift and not already blocked purely on the standing merge (see item
+      46) — the other open items (global-cap retention decision, callback
+      reservation guard) each need a decision from Alijah first.
     - The audit's top-ranked recommendation is unchanged from every prior
       run: close or merge the 17 (now effectively 16, with item 14
       superseded) open `audit/*`/`keeper/*` branches — see item 46.
