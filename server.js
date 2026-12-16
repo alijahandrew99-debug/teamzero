@@ -1137,6 +1137,20 @@ const server = http.createServer(async (req, res) => {
         return twimlReply("You're back on. What can I do for you?");
       }
       if (suppress.isPhoneSuppressed(account.id, from).blocked) return twimlReply('');
+      // Switched off means switched off -- on BOTH halves of the agent. The
+      // same flag is honoured for calls in /voice/incoming, but nothing read it
+      // here, so an owner who turned answering off still had the AI replying to
+      // texts and booking jobs into a diary nobody was watching -- while the
+      // app had just told them "callers will get your voicemail instead of the
+      // AI until you switch it back on". Saying nothing is the texting
+      // equivalent of not picking up.
+      //
+      // Deliberately BELOW the STOP/START handling above: an opt-out is law,
+      // not a feature, and must keep working whatever this toggle says.
+      if ((account.voice || {}).enabled === false) {
+        db.logActivity(account.id, { agent: 'VOICE', msg: `Text from ${from || 'unknown'} not answered - answering is switched off` });
+        return twimlReply('');
+      }
       const vAllow = plans.voiceAllowed(account, stripe.isOwner(account));
       if (!vAllow.ok || account.subStatus === 'canceled') return twimlReply('');
       const profile = route.profile || db.getProfiles(account.id)[0];
