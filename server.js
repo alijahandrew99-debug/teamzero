@@ -339,8 +339,11 @@ async function placeCallback(rec, { by = 'system' } = {}) {
   if (!to) { db.updateCallback(rec.accountId, rec.id, { status: 'blocked', note: 'Not a valid phone number.' }); return { ok: false, reason: 'Not a valid phone number.' }; }
   const dnc = suppress.isPhoneSuppressed(rec.accountId, to);
   if (dnc.blocked) { db.updateCallback(rec.accountId, rec.id, { status: 'blocked', note: 'On the do-not-call list.' }); return { ok: false, reason: 'That number asked not to be contacted.' }; }
-  // 3. Once a day per number, whatever the source.
-  if (callback.calledToday(rec.accountId, suppress.phoneKey(to)) && by !== 'owner') {
+  // 3. Once a day per number, whatever the source. The day is the BUSINESS's
+  // local day -- the same clock gate 5 uses for quiet hours. A UTC day would
+  // roll over mid-afternoon in Pacific and switch this throttle off for the
+  // rest of the calling window.
+  if (callback.calledToday(rec.accountId, suppress.phoneKey(to), voice.tzFor(account)) && by !== 'owner') {
     db.updateCallback(rec.accountId, rec.id, { status: 'skipped', note: 'Already called today.' }); return { ok: false, reason: 'Already called this number today.' };
   }
   // 4. Plan, line, and configuration.
