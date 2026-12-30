@@ -322,6 +322,18 @@ function jobView(job) {
 // is the one place a call-back is actually dialled, so every legal check
 // lives here and nothing else can place one.
 const callback = require('./lib/callback');
+// A dial is only recorded -- status 'called', calledAt stamped -- once Twilio's
+// Calls.json POST has come back, so for the length of that round trip (200-900ms
+// typically, up to 15s on its AbortSignal) gate 3 below cannot see a call that is
+// already ringing. Two requests for the SAME number inside that window both pass
+// it and both ring the person: two AI voices, two billed calls, and under the TCPA
+// each artificial-voice call stands on its own. The public form manufactures
+// exactly that alignment -- every submission arms its own un-awaited
+// setTimeout(..., 1500), so submitting twice a second apart fires two dials
+// together -- and an overlapping queue tick does the same for a queued row.
+// So hold the number across the gap: keyed per account+number, acquired with
+// nothing awaiting between it and the dial, released in a finally.
+const dialling = new Set();
 async function placeCallback(rec, { by = 'system' } = {}) {
   let account = db.getAccount(rec.accountId);
   if (!account) return { ok: false, reason: 'No account.' };
@@ -358,6 +370,16 @@ async function placeCallback(rec, { by = 'system' } = {}) {
   }
   const profile = cbProfile;
   if (!profile) { db.updateCallback(rec.accountId, rec.id, { status: 'queued', note: 'No business profile yet.' }); return { ok: false, reason: 'No business profile yet.' }; }
+  // 6. One dial at a time per number. Unlike gate 3 this applies to the owner
+  // too: the owner may deliberately ring the same person more than once a day,
+  // but nobody -- owner included -- wants two simultaneous calls to one phone,
+  // and the button works again the moment this one connects.
+  const dialKey = rec.accountId + '|' + suppress.phoneKey(to);
+  if (dialling.has(dialKey)) {
+    db.updateCallback(rec.accountId, rec.id, { status: 'skipped', note: 'Already ringing this number.' });
+    return { ok: false, reason: 'We are already ringing that number.' };
+  }
+  dialling.add(dialKey);
   try {
     const call = await voice.placeCall({ to, from, answerUrl: base + '/voice/answer', statusUrl: base + '/voice/status' });
     const agoMin = Math.max(0, Math.round((Date.now() - Date.parse(rec.at)) / 60000));
@@ -371,6 +393,11 @@ async function placeCallback(rec, { by = 'system' } = {}) {
   } catch (e) {
     db.updateCallback(rec.accountId, rec.id, { status: 'failed', note: e.message });
     return { ok: false, reason: e.message };
+  } finally {
+    // calledAt is written inside the try, before this runs, so gate 3 takes over
+    // the moment the guard lets go -- there is no window between them. A dial
+    // that threw leaves no calledAt and is retryable, which is what we want.
+    dialling.delete(dialKey);
   }
 }
 // Every minute: anything queued whose time has come.
