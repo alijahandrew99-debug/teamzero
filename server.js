@@ -324,7 +324,10 @@ function jobView(job) {
 const callback = require('./lib/callback');
 async function placeCallback(rec, { by = 'system' } = {}) {
   let account = db.getAccount(rec.accountId);
-  if (!account) return { ok: false, reason: 'No account.' };
+  // Mark it, don't just bail: now that the sweep retries stale 'new' rows, a
+  // row whose account has gone would otherwise be picked up and dropped again
+  // every single minute, for ever.
+  if (!account) { db.updateCallback(rec.accountId, rec.id, { status: 'blocked', note: 'No account.' }); return { ok: false, reason: 'No account.' }; }
   // The call-back belongs to a BUSINESS: dial from that business's number
   // with that business's script, not whichever config the account had first.
   const cbProfile = db.getProfile(rec.accountId, rec.profileId) || db.getProfiles(rec.accountId)[0];
