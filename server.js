@@ -373,14 +373,30 @@ async function placeCallback(rec, { by = 'system' } = {}) {
     return { ok: false, reason: e.message };
   }
 }
-// Every minute: anything queued whose time has come.
+// Every minute: anything queued whose time has come, plus anything stranded.
+//
+// db.addCallback stamps a new row 'new', and on the public form path the only
+// thing that will ever dial it is an un-awaited setTimeout(..., 1500). If the
+// process goes away inside that window -- Render auto-deploys main, so that is
+// a routine event, not a crash -- the timer dies with it and the row keeps the
+// 'new' it was born with. This sweep only ever looked at 'queued', so the row
+// was invisible to it for ever: the person was told "Sarah will ring you in the
+// next minute or so", the owner sees a row that says 'new', and nothing dials.
+//
+// So pick up stale 'new' rows too. STRANDED_MS is well clear of the 1500ms timer
+// plus placeCall's 15s AbortSignal, so a row still 'new' by then is one whose
+// dial genuinely never completed -- a row mid-dial right now is still 'new', and
+// must not be swept out from under itself.
+const STRANDED_MS = 2 * 60 * 1000;
+const sweepable = (c) => (c.status === 'queued' && (!c.dueAt || Date.parse(c.dueAt) <= Date.now()))
+  || (c.status === 'new' && Date.now() - Date.parse(c.at || 0) > STRANDED_MS);
 async function runCallbackQueue() {
   let due = [];
-  try { due = db.readCollection('callbacks').filter((c) => c.status === 'queued' && (!c.dueAt || Date.parse(c.dueAt) <= Date.now())); } catch { return; }
+  try { due = db.readCollection('callbacks').filter(sweepable); } catch { return; }
   for (const rec of due.slice(0, 20)) {
     // Re-read: it may have been cancelled or called by hand since.
     const fresh = db.getCallbacks(rec.accountId, 500).find((c) => c.id === rec.id);
-    if (!fresh || fresh.status !== 'queued') continue;
+    if (!fresh || !sweepable(fresh)) continue;
     await placeCallback(fresh).catch(() => {});
   }
 }
